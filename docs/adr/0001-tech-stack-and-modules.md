@@ -5,30 +5,30 @@ Kabul edildi (2026-12-15). Sürümler 2026-12-15'te doğrulandı.
 
 ## Bağlam
 `rate-limiter-lab`, "Rate Limiting: Algoritmalar, Trade-off'lar ve Production'da Uygulama" yazısının
-çalışan örneğidir. Okur yazıdaki her kavramı kodda bulabilmelidir; bu yüzden okunabilirlik, kütüphane
+çalışan örneğidir. Okur yazıdaki her kavramı kodda bulabilmelidir. Bu yüzden okunabilirlik, kütüphane
 kolaylığından önce gelir.
 
 İlk sürüm kapsamı şunları gerektirir:
 - Beş algoritma (fixed window, sliding window log, sliding window counter, token bucket, leaky bucket
   sayaç modeli), ortak bir arayüzle.
 - HTTP katmanı: katmanlı limit (IP, API key, endpoint), `x-ratelimit-*` header'ları, 429 + `Retry-After`.
-- Dağıtık sürüm: token bucket ve sliding window counter için Redis + atomik Lua; Nginx arkasında
-  2 instance ile bellek içi ve Redis modlarının karşılaştırılması.
+- Dağıtık sürüm: token bucket ve sliding window counter için Redis + atomik Lua.
+- Karşılaştırma: Nginx arkasında 2 instance ile bellek içi ve Redis modları.
 - Bellek içi anahtar temizliği, Micrometer metrikleri.
 - İstemci tarafı: exponential backoff + full jitter.
 
-Kısıtlar: makinede Java 25 ve Gradle var, Maven yok; Docker var. Okur yalnızca Docker ve bir JDK ile
+Kısıtlar: makinede Java 25, Gradle ve Docker var, Maven yok. Okur yalnızca Docker ve bir JDK ile
 projeyi çalıştırabilmelidir.
 
 ## Karar
 
 ### Dil ve derleme
-- Java 25 (LTS), Gradle toolchain ile sabitlenir. Dil özellikleri zorlanmaz; `record` ve `sealed`
-  doğal uyduğu yerde kullanılır.
+- Java 25 (LTS), Gradle toolchain ile sabitlenir. `record` ve `sealed` gibi yeni dil özellikleri
+  yalnızca doğal uyduğu yerde kullanılır, sırf göstermek için eklenmez.
 - Gradle Kotlin DSL ve Gradle wrapper. Ortak ayarlar (toolchain, test, Spotless) kök build
-  dosyasında; `buildSrc` yok.
+  dosyasındadır, `buildSrc` kullanılmaz.
 - Gradle wrapper 9.9.4 (dağıtım checksum'ı `gradle-wrapper.properties`'te).
-- Spring Boot 4.2.0. Test kütüphaneleri dahil bağımlılık sürümleri Boot BOM'undan gelir; `core` ve
+- Spring Boot 4.2.0. Test kütüphaneleri dahil bağımlılık sürümleri Boot BOM'undan gelir. `core` ve
   `client` BOM'u yalnızca test bağımlılıkları için kullanır, çalışma zamanında bağımlılıksız kalır.
 
 ### Modüller
@@ -53,34 +53,34 @@ graph TD
     App2 --> Redis
 ```
 
-- `core` Spring'e ve hiçbir kütüphaneye bağımlı değildir; algoritmalar framework'süz okunur ve
+- `core` Spring'e ve hiçbir kütüphaneye bağımlı değildir. Algoritmalar framework'süz okunur ve
   başka projeye kopyalanabilir.
-- Arayüz `tryAcquire(key, permits)` biçimindedir; ilk sürümde `permits = 1`, kaynak bazlı limit
+- Arayüz `tryAcquire(key, permits)` biçimindedir. İlk sürümde `permits = 1`, kaynak bazlı limit
   sonradan eklenebilir.
-- Redis limiter'ları `app` içindedir (yalnızca iki algoritma; ayrı modül gereksiz katman olur).
-- `client` sunucu kodundan ayrıdır; yazının istemci bölümü tek yerde bulunur.
+- Redis limiter'ları `app` içindedir. Yalnızca iki algoritma için ayrı modül gereksiz bir katman olur.
+- `client` sunucu kodundan ayrıdır, böylece yazının istemci bölümü tek yerde bulunur.
 
 ### Algoritmalar
-Beşi de sıfırdan yazılır. Bucket4j ve Resilience4j kullanılmaz; README'de "production'da ne
-kullanılır" bölümünde anılır.
+Beş algoritmayı da sıfırdan yazıyoruz. Bucket4j ve Resilience4j'yi kullanmıyoruz, README'deki
+"production'da ne kullanılır" bölümünde anıyoruz.
 
 ### Redis
 - Spring Data Redis + Lettuce (Boot varsayılanı). Script'ler `RedisScript` ile çalışır (EVALSHA).
 - Lua script'leri ayrı dosyalardadır: `app/src/main/resources/scripts/*.lua`.
-- Zaman kaynağı: `core`'da enjekte edilen `Clock`; Redis sürümünde Lua içinde `redis.call('TIME')`.
+- Zaman kaynağı: `core`'da enjekte edilen `Clock`, Redis sürümünde Lua içinde `redis.call('TIME')`.
   Uygulama instance'larının saati kullanılmaz.
 - Redis imajı compose'da ve Testcontainers'ta sürüme sabitlenir: `redis:8.12.2-alpine`. Redis 8'in
-  lisansı RSALv2 / SSPLv1 / AGPLv3'tür; BSD lisanslı Valkey de aynı script'lerle çalışır.
+  lisansı RSALv2 / SSPLv1 / AGPLv3'tür. BSD lisanslı Valkey de aynı script'lerle çalışır.
 
 ### Anahtar temizliği
 Durum `ConcurrentHashMap`'te son erişim zamanıyla tutulur. `core`'daki `evictIdle()` yalnızca
-durumu "sıfırlanmış" anahtarları siler (penceresi geçmiş ya da kovası dolu); silinen anahtar yeniden
+durumu "sıfırlanmış" anahtarları siler (penceresi geçmiş ya da bucket'ı dolu). Silinen anahtar yeniden
 oluştuğunda aynı durumdan başladığı için doğruluk bozulmaz. `app` bunu `@Scheduled` ile çağırır ve
 silinen sayısını Micrometer'a yazar.
 
 ### Test ve kod biçimi
 - JUnit 5 + AssertJ her modülde.
-- `core`: elle ilerletilen test saati; `Thread.sleep` yok.
+- `core`: elle ilerletilen test saati, `Thread.sleep` yok.
 - `app`: Redis testleri Testcontainers ile gerçek Redis'e karşı.
 - `client`: JDK `HttpServer` ile sahte sunucu.
 - Spotless 8.12.0 + google-java-format 2.0.0 (Java 25 için en az 1.30.0 gerekir). PMD / Checkstyle yok.
@@ -88,16 +88,16 @@ silinen sayısını Micrometer'a yazar.
 ## Sonuçlar
 
 ### Olumlu
-- Algoritmalar kütüphane arkasında kaybolmaz; yazıyla kod satır satır eşleşir.
+- Algoritmalar kütüphane arkasında kaybolmaz, yazıyla kod satır satır eşleşir.
 - `core` testleri hızlı ve deterministiktir.
 - Redis'te tek zaman kaynağı, instance'lar arası saat kaymasını ortadan kaldırır.
-- Okur için kurulum: JDK + Docker; Gradle wrapper gerisini halleder.
+- Okur için kurulum: JDK + Docker. Gradle wrapper gerisini halleder.
 
 ### Olumsuz
-- Beş algoritma ve iki Lua script'i bakımı bize kalır; kütüphanelerin test edilmiş kenar durumlarından
-  yararlanılmaz.
-- Redis testleri gerçek zamana bağlıdır (Lua `TIME` kullandığı için); kısa pencerelerle yazılmalı,
-  zamanlamaya duyarlı olabilir.
+- Beş algoritma ve iki Lua script'inin bakımı bize kalır. Kütüphanelerin test edilmiş kenar
+  durumlarından yararlanılmaz.
+- Redis testleri gerçek zamana bağlıdır, çünkü Lua `TIME` kullanır. Bu testler kısa pencerelerle
+  yazılmalıdır ve zamanlamaya duyarlı olabilir.
 - Testcontainers, testler için Docker gerektirir.
 - Üç modül, tek modüle göre daha fazla build dosyası demektir.
 
@@ -116,11 +116,11 @@ silinen sayısını Micrometer'a yazar.
 - **Ham Lettuce / Jedis:** Daha fazla bağlantı kodu, rehbere katkısı yok.
 - **Zamanı uygulamadan Lua'ya geçirmek:** Testte kontrol edilebilir, ama instance saat kaymasına açık.
 - **Caffeine ile temizlik:** `core`'a bağımlılık ekler, "ne zaman silmek güvenli" sorusunu gizler.
-- **WireMock:** `client` için gereksiz bağımlılık; JDK `HttpServer` yeterli.
+- **WireMock:** `client` için gereksiz bağımlılık. JDK `HttpServer` yeterli.
 
 ## Riskler
-- Sürümler hızlı eskir; yükseltmeler bu ADR'yi değil `build.gradle.kts`'i günceller.
-- Testcontainers CI'da (GitHub Actions `ubuntu-latest`) Docker gerektirir; runner'da Docker hazır gelir.
+- Sürümler hızlı eskir. Yükseltmeler bu ADR'yi değil `build.gradle.kts`'i günceller.
+- Testcontainers CI'da (GitHub Actions `ubuntu-latest`) Docker gerektirir. Runner'da Docker hazır gelir.
 
 ## Kaynaklar
 - Kaynak yazı: https://hikmetkutuk.com/blog/rate-limiting-algoritmalari-ve-production-uygulamasi
