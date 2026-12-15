@@ -1,0 +1,17 @@
+# Build output
+build/
+out/
+.gradle/
+.kotlin/
+
+# IDE
+.idea/
+*.iml
+.zed/
+
+# OS
+.DS_Store
+
+# Local environment and logs
+.env
+*.log
