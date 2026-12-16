@@ -1,3 +1,45 @@
 spring:
   application:
     name: rate-limiter-lab
+
+server:
+  request:
+    header:
+      forwarded:
+        # Tomcat RemoteIpValve: X-Forwarded-For is honoured only from internal proxies.
+        strategy: web-server
+  tomcat:
+    remoteip:
+      # Loopback and private ranges, written out for the guide. Anyone on these addresses can
+      # set X-Forwarded-For and pick their IP; narrow this to your proxies in production.
+      internal-proxies: '127\.\d{1,3}\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2[0-9]|3[0-1])\.\d{1,3}\.\d{1,3}|0:0:0:0:0:0:0:1|::1'
+
+ratelimit:
+  store: memory            # memory | redis (RATELIMIT_STORE)
+  redis-failure: fail-open # fail-open | fail-closed
+  # Demo keys, not secrets: they only select a plan.
+  api-keys:
+    demo-free-key: { client: acme, plan: free }
+    demo-pro-key: { client: globex, plan: pro }
+  layers:
+    - name: ip
+      key: ip
+      paths: ["/api/**"]
+      algorithm: sliding-window-counter
+      quota: { limit: 300, window: 1m }
+    - name: plan
+      key: plan
+      paths: ["/api/**"]
+      algorithm: token-bucket
+      plans:
+        anonymous: { limit: 10, refill-per-minute: 10 }
+        free: { limit: 20, refill-per-minute: 30 }
+        pro: { limit: 60, refill-per-minute: 120 }
+    - name: endpoint
+      key: identity
+      method: POST
+      paths: ["/api/payments"]
+      algorithm: token-bucket
+      quota: { limit: 5, refill-per-minute: 30 }
+  playground: { limit: 5, window: 10s }
+  eviction-interval: 1m    # how often idle limiter keys are removed
