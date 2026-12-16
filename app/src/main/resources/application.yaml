@@ -14,6 +14,15 @@ server:
       # set X-Forwarded-For and pick their IP; narrow this to your proxies in production.
       internal-proxies: '127\.\d{1,3}\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2[0-9]|3[0-1])\.\d{1,3}\.\d{1,3}|0:0:0:0:0:0:0:1|::1'
 
+management:
+  server:
+    # Separate port, never routed through Nginx; compose publishes it on 127.0.0.1 only.
+    port: 9090
+  endpoints:
+    web:
+      exposure:
+        include: health, metrics, prometheus
+
 ratelimit:
   store: memory            # memory | redis (RATELIMIT_STORE)
   redis-failure: fail-open # fail-open | fail-closed

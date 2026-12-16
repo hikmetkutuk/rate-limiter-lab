@@ -1,5 +1,6 @@
 package com.hikmetkutuk.ratelimiter.app.ratelimit;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -19,8 +20,14 @@ public class RateLimitConfiguration {
   }
 
   @Bean
-  RateLimitPolicy rateLimitPolicy(RateLimitProperties properties, Clock clock) {
-    return RateLimitPolicyFactory.create(properties, clock);
+  RateLimitMetrics rateLimitMetrics(MeterRegistry registry) {
+    return new RateLimitMetrics(registry);
+  }
+
+  @Bean
+  RateLimitPolicy rateLimitPolicy(
+      RateLimitProperties properties, Clock clock, RateLimitMetrics metrics) {
+    return RateLimitPolicyFactory.create(properties, clock, metrics);
   }
 
   @Bean
@@ -30,8 +37,10 @@ public class RateLimitConfiguration {
 
   /** Removes keys whose limiter state is back to its initial value; see ADR-0001. */
   @Bean
-  SchedulingConfigurer idleKeyEviction(RateLimitPolicy policy, RateLimitProperties properties) {
+  SchedulingConfigurer idleKeyEviction(
+      RateLimitPolicy policy, RateLimitMetrics metrics, RateLimitProperties properties) {
     return registrar ->
-        registrar.addFixedDelayTask(policy::evictIdle, properties.evictionInterval());
+        registrar.addFixedDelayTask(
+            () -> metrics.recordEviction(policy.evictIdle()), properties.evictionInterval());
   }
 }

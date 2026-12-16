@@ -1,5 +1,6 @@
 package com.hikmetkutuk.ratelimiter.app.ratelimit;
 
+import com.hikmetkutuk.ratelimiter.app.ratelimit.RateLimitMetrics.DecisionCounters;
 import com.hikmetkutuk.ratelimiter.app.ratelimit.RateLimitProperties.ApiKey;
 import com.hikmetkutuk.ratelimiter.app.ratelimit.RateLimitProperties.KeyType;
 import com.hikmetkutuk.ratelimiter.core.Decision;
@@ -21,6 +22,7 @@ import org.springframework.web.util.pattern.PathPatternParser;
  *   <li>The API key is resolved only when the first identity based layer is reached, so an unknown
  *       key is reported after the IP layer has counted the request.
  *   <li>{@code GET /demo/{algorithm}} bypasses the layers and uses its own in-memory limiter.
+ *   <li>Every decision is counted per layer and algorithm; an unknown API key is not a decision.
  * </ul>
  */
 public final class RateLimitPolicy {
@@ -32,12 +34,12 @@ public final class RateLimitPolicy {
 
   private final List<Layer> layers;
   private final Map<String, ApiKey> apiKeys;
-  private final Map<LimiterAlgorithm, RateLimiter> playgroundLimiters;
+  private final Map<LimiterAlgorithm, PlaygroundLimiter> playgroundLimiters;
 
   RateLimitPolicy(
       List<Layer> layers,
       Map<String, ApiKey> apiKeys,
-      Map<LimiterAlgorithm, RateLimiter> playgroundLimiters) {
+      Map<LimiterAlgorithm, PlaygroundLimiter> playgroundLimiters) {
     this.layers = List.copyOf(layers);
     this.apiKeys = Map.copyOf(apiKeys);
     this.playgroundLimiters = Map.copyOf(playgroundLimiters);
@@ -58,8 +60,8 @@ public final class RateLimitPolicy {
     for (Layer layer : layers) {
       removed += layer.evictIdle();
     }
-    for (RateLimiter limiter : playgroundLimiters.values()) {
-      removed += limiter.evictIdle();
+    for (PlaygroundLimiter playground : playgroundLimiters.values()) {
+      removed += playground.limiter().evictIdle();
     }
     return removed;
   }
@@ -67,7 +69,7 @@ public final class RateLimitPolicy {
   private RateLimitOutcome evaluatePlayground(String slug, String clientIp) {
     return LimiterAlgorithm.fromSlug(slug)
         .map(playgroundLimiters::get)
-        .map(limiter -> limiter.tryAcquire(clientIp))
+        .map(playground -> playground.tryAcquire(clientIp))
         .map(d -> d.allowed() ? RateLimitOutcome.allowed(d) : RateLimitOutcome.rateLimited(d))
         // Unknown algorithm: nothing to count, the controller answers 404.
         .orElseGet(() -> RateLimitOutcome.allowed(null));
@@ -111,12 +113,21 @@ public final class RateLimitPolicy {
   /** Who is calling, without the raw API key: {@code client:<id>} or {@code ip:<address>}. */
   record Identity(String key, String plan) {}
 
+  /** The limiter of one {@code /demo/{algorithm}} and its counters. */
+  record PlaygroundLimiter(RateLimiter limiter, DecisionCounters counters) {
+
+    Decision tryAcquire(String clientIp) {
+      return counters.count(limiter.tryAcquire(clientIp));
+    }
+  }
+
   /**
    * A configured layer with its limiters.
    *
    * @param method HTTP method to match, {@code null} for any
    * @param limiter limiter of {@code ip} and {@code identity} layers
    * @param planLimiters limiters of the {@code plan} layer, by plan
+   * @param counters allowed/rejected counters shared by all limiters of the layer
    */
   record Layer(
       String name,
@@ -124,7 +135,8 @@ public final class RateLimitPolicy {
       @Nullable String method,
       List<PathPattern> paths,
       @Nullable RateLimiter limiter,
-      Map<String, RateLimiter> planLimiters) {
+      Map<String, RateLimiter> planLimiters,
+      DecisionCounters counters) {
 
     Layer {
       paths = List.copyOf(paths);
@@ -140,6 +152,11 @@ public final class RateLimitPolicy {
 
     /** {@code identity} is resolved for every layer except {@code ip}. */
     Decision acquire(RateLimitRequest request, @Nullable Identity identity, PathPattern matched) {
+      return counters.count(tryAcquire(request, identity, matched));
+    }
+
+    private Decision tryAcquire(
+        RateLimitRequest request, @Nullable Identity identity, PathPattern matched) {
       return switch (keyType) {
         case IP -> singleLimiter().tryAcquire(request.clientIp());
         case PLAN -> {

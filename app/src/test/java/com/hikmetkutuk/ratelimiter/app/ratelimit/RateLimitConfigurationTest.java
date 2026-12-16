@@ -2,6 +2,11 @@ package com.hikmetkutuk.ratelimiter.app.ratelimit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.hikmetkutuk.ratelimiter.core.ManualClock;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
+import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.validation.BindValidationException;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -18,6 +23,7 @@ class RateLimitConfigurationTest {
   private final ApplicationContextRunner withoutPlayground =
       new ApplicationContextRunner()
           .withUserConfiguration(RateLimitConfiguration.class)
+          .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
           .withPropertyValues(
               "ratelimit.layers[0].name=ip",
               "ratelimit.layers[0].key=ip",
@@ -46,6 +52,33 @@ class RateLimitConfigurationTest {
                 .isInstanceOfSatisfying(
                     FixedDelayTask.class,
                     task -> assertThat(task.getIntervalDuration()).hasSeconds(30)));
+  }
+
+  @Test
+  void scheduledEvictionFeedsTheEvictedKeysCounter() {
+    ManualClock clock = new ManualClock(Instant.parse("2026-12-16T10:00:00Z"));
+    runner
+        .withPropertyValues(SLIDING_WINDOW_COUNTER)
+        .withBean(ManualClock.class, () -> clock, definition -> definition.setPrimary(true))
+        .run(context -> {
+          context
+              .getBean(RateLimitPolicy.class)
+              .evaluate(new RateLimitRequest("GET", "/api/payments", "10.0.0.1", null));
+          clock.advance(Duration.ofMinutes(2));
+
+          // The scheduler may already have run the task; either way the key is counted once.
+          context.getBean(ScheduledTaskHolder.class).getScheduledTasks().stream()
+              .map(ScheduledTask::getTask)
+              .forEach(task -> task.getRunnable().run());
+
+          assertThat(
+                  context
+                      .getBean(MeterRegistry.class)
+                      .get(RateLimitMetrics.EVICTED_KEYS)
+                      .counter()
+                      .count())
+              .isEqualTo(1);
+        });
   }
 
   @Test
