@@ -22,7 +22,7 @@ import org.springframework.web.util.pattern.PathPatternParser;
  * Applies {@link RateLimitPolicy} to {@code /api/**} and {@code /demo/**} before the request
  * reaches Spring MVC, so unknown paths under {@code /api} are limited too. Every limited response
  * carries the {@code x-ratelimit-*} headers; a rejection gets 429, {@code Retry-After} and a JSON
- * body.
+ * body. A failed store gets 503 in fail-closed mode.
  */
 public final class RateLimitFilter extends OncePerRequestFilter {
 
@@ -40,6 +40,9 @@ public final class RateLimitFilter extends OncePerRequestFilter {
       "{\"error\":\"rate_limit_exceeded\","
           + "\"message\":\"Too many requests. Retry after %d seconds.\","
           + "\"retry_after\":%d}";
+  private static final String STORE_UNAVAILABLE_BODY =
+      "{\"error\":\"rate_limiter_unavailable\","
+          + "\"message\":\"Rate limiting is temporarily unavailable. Try again later.\"}";
   private static final String INVALID_API_KEY_BODY =
       "{\"error\":\"invalid_api_key\",\"message\":\"The X-API-Key header is not a known key.\"}";
 
@@ -74,6 +77,8 @@ public final class RateLimitFilter extends OncePerRequestFilter {
       case ALLOWED -> chain.doFilter(request, response);
       case RATE_LIMITED -> writeRateLimited(response, Objects.requireNonNull(decision));
       case INVALID_API_KEY -> writeJson(response, HttpStatus.UNAUTHORIZED, INVALID_API_KEY_BODY);
+      case STORE_UNAVAILABLE ->
+          writeJson(response, HttpStatus.SERVICE_UNAVAILABLE, STORE_UNAVAILABLE_BODY);
     }
   }
 

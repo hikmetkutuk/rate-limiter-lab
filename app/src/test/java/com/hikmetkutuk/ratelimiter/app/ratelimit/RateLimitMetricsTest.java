@@ -32,11 +32,10 @@ class RateLimitMetricsTest {
   private static final String TOKEN_BUCKET = "token-bucket";
 
   private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+  private final ManualClock clock = new ManualClock(Instant.parse("2026-12-16T10:00:00Z"));
   private final RateLimitPolicy policy =
       RateLimitPolicyFactory.create(
-          properties(),
-          new ManualClock(Instant.parse("2026-12-16T10:00:00Z")),
-          new RateLimitMetrics(registry));
+          properties(), LayerLimiters.inMemory(clock), clock, new RateLimitMetrics(registry));
 
   @Test
   void everySeriesExistsAtZeroBeforeTheFirstRequest() {

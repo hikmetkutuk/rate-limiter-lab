@@ -1,6 +1,13 @@
 spring:
   application:
     name: rate-limiter-lab
+  data:
+    redis:
+      # Used only when ratelimit.store=redis. Short timeouts: a slow Redis must not hold the
+      # request; after the timeout ratelimit.redis-failure decides (SPRING_DATA_REDIS_HOST).
+      host: localhost
+      timeout: 200ms
+      connect-timeout: 200ms
 
 server:
   request:
@@ -15,6 +22,10 @@ server:
       internal-proxies: '127\.\d{1,3}\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2[0-9]|3[0-1])\.\d{1,3}\.\d{1,3}|0:0:0:0:0:0:0:1|::1'
 
 management:
+  health:
+    redis:
+      # Redis being down degrades rate limiting (fail-open/closed), not the instance itself.
+      enabled: false
   server:
     # Separate port, never routed through Nginx; compose publishes it on 127.0.0.1 only.
     port: 9090

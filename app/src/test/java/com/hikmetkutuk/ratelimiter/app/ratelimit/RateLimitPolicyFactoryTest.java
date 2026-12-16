@@ -36,7 +36,9 @@ class RateLimitPolicyFactoryTest {
         properties(Store.MEMORY, Map.of("k", new ApiKey("acme", "gold")), plan);
 
     assertThatIllegalStateException()
-        .isThrownBy(() -> RateLimitPolicyFactory.create(properties, clock, metrics))
+        .isThrownBy(() ->
+            RateLimitPolicyFactory.create(
+                properties, LayerLimiters.inMemory(clock), clock, metrics))
         .withMessage("rate limit layer 'test': missing plans [gold]");
   }
 
@@ -49,7 +51,9 @@ class RateLimitPolicyFactoryTest {
             layer(KeyType.IP, LimiterAlgorithm.FIXED_WINDOW, TEN_PER_MINUTE, Map.of()));
 
     assertThatIllegalStateException()
-        .isThrownBy(() -> RateLimitPolicyFactory.create(properties, clock, metrics))
+        .isThrownBy(() ->
+            RateLimitPolicyFactory.create(
+                properties, LayerLimiters.inMemory(clock), clock, metrics))
         .withMessageContaining("fixed-window has no Redis implementation");
   }
 
@@ -66,7 +70,9 @@ class RateLimitPolicyFactoryTest {
                 Map.of()));
 
     assertThatIllegalStateException()
-        .isThrownBy(() -> RateLimitPolicyFactory.create(properties, clock, metrics))
+        .isThrownBy(() ->
+            RateLimitPolicyFactory.create(
+                properties, LayerLimiters.inMemory(clock), clock, metrics))
         .withMessageContaining("window is required");
   }
 
@@ -79,7 +85,9 @@ class RateLimitPolicyFactoryTest {
             layer(KeyType.IP, LimiterAlgorithm.TOKEN_BUCKET, null, Map.of()));
 
     assertThatIllegalStateException()
-        .isThrownBy(() -> RateLimitPolicyFactory.create(properties, clock, metrics))
+        .isThrownBy(() ->
+            RateLimitPolicyFactory.create(
+                properties, LayerLimiters.inMemory(clock), clock, metrics))
         .withMessage("rate limit layer 'test': needs a quota and no plans");
   }
 
@@ -91,6 +99,7 @@ class RateLimitPolicyFactoryTest {
                 Store.MEMORY,
                 Map.of(),
                 layer(KeyType.IP, LimiterAlgorithm.LEAKY_BUCKET, TEN_PER_MINUTE, Map.of())),
+            LayerLimiters.inMemory(clock),
             clock,
             metrics);
     RateLimitRequest request = new RateLimitRequest("GET", "/api/payments", "10.0.0.1", null);
@@ -113,6 +122,7 @@ class RateLimitPolicyFactoryTest {
                 Store.MEMORY,
                 Map.of(),
                 layer(KeyType.IP, LimiterAlgorithm.FIXED_WINDOW, TEN_PER_MINUTE, Map.of())),
+            LayerLimiters.inMemory(clock),
             clock,
             metrics);
     policy.evaluate(new RateLimitRequest("GET", "/api/payments", "10.0.0.1", null));

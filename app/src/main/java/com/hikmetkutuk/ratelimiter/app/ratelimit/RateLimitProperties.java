@@ -102,7 +102,7 @@ public record RateLimitProperties(
 
     private static final double SECONDS_PER_MINUTE = 60;
 
-    Duration requireWindow() {
+    public Duration requireWindow() {
       Duration value = window;
       if (value == null || value.toMillis() < 1) {
         throw new IllegalStateException("window is required and must be at least 1 ms");
@@ -110,7 +110,7 @@ public record RateLimitProperties(
       return value;
     }
 
-    double refillPerSecond() {
+    public double refillPerSecond() {
       Double perMinute = refillPerMinute;
       if (perMinute != null) {
         return perMinute / SECONDS_PER_MINUTE;

@@ -17,6 +17,9 @@ public final class RateLimitMetrics {
   /** Limiter keys removed by the idle key cleanup. */
   public static final String EVICTED_KEYS = "ratelimit.evicted.keys";
 
+  /** Decisions that failed because Redis did not answer; the log names the layer. */
+  public static final String REDIS_ERRORS = "ratelimit.redis.errors";
+
   static final String LAYER_TAG = "layer";
   static final String ALGORITHM_TAG = "algorithm";
   static final String OUTCOME_TAG = "outcome";
@@ -25,12 +28,17 @@ public final class RateLimitMetrics {
 
   private final MeterRegistry registry;
   private final Counter evictedKeys;
+  private final Counter redisErrors;
 
   public RateLimitMetrics(MeterRegistry registry) {
     this.registry = registry;
     this.evictedKeys =
         Counter.builder(EVICTED_KEYS)
             .description("Limiter keys removed because their state was back to initial")
+            .register(registry);
+    this.redisErrors =
+        Counter.builder(REDIS_ERRORS)
+            .description("Rate limit decisions that failed because Redis did not answer")
             .register(registry);
   }
 
@@ -41,6 +49,10 @@ public final class RateLimitMetrics {
   DecisionCounters decisions(String layer, LimiterAlgorithm algorithm) {
     return new DecisionCounters(
         decisionCounter(layer, algorithm, ALLOWED), decisionCounter(layer, algorithm, REJECTED));
+  }
+
+  Counter redisErrorCounter() {
+    return redisErrors;
   }
 
   void recordEviction(int removedKeys) {

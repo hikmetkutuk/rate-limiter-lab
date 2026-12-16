@@ -3,12 +3,16 @@ package com.hikmetkutuk.ratelimiter.app.ratelimit;
 import com.hikmetkutuk.ratelimiter.app.ratelimit.RateLimitMetrics.DecisionCounters;
 import com.hikmetkutuk.ratelimiter.app.ratelimit.RateLimitProperties.ApiKey;
 import com.hikmetkutuk.ratelimiter.app.ratelimit.RateLimitProperties.KeyType;
+import com.hikmetkutuk.ratelimiter.app.ratelimit.RateLimitProperties.RedisFailure;
 import com.hikmetkutuk.ratelimiter.core.Decision;
 import com.hikmetkutuk.ratelimiter.core.RateLimiter;
+import io.micrometer.core.instrument.Counter;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.server.PathContainer;
 import org.springframework.web.util.pattern.PathPattern;
 import org.springframework.web.util.pattern.PathPatternParser;
@@ -23,11 +27,14 @@ import org.springframework.web.util.pattern.PathPatternParser;
  *       key is reported after the IP layer has counted the request.
  *   <li>{@code GET /demo/{algorithm}} bypasses the layers and uses its own in-memory limiter.
  *   <li>Every decision is counted per layer and algorithm; an unknown API key is not a decision.
+ *   <li>When the store (Redis) fails, the request passes without {@code x-ratelimit-*} headers
+ *       (fail-open) or gets a 503 (fail-closed); either way the failure is counted and logged.
  * </ul>
  */
 public final class RateLimitPolicy {
 
   static final String ANONYMOUS_PLAN = "anonymous";
+  private static final Logger LOG = LoggerFactory.getLogger(RateLimitPolicy.class);
   private static final PathPattern PLAYGROUND_PATH =
       PathPatternParser.defaultInstance.parse("/demo/{algorithm}");
   private static final String GET = "GET";
@@ -35,14 +42,17 @@ public final class RateLimitPolicy {
   private final List<Layer> layers;
   private final Map<String, ApiKey> apiKeys;
   private final Map<LimiterAlgorithm, PlaygroundLimiter> playgroundLimiters;
+  private final StoreFailure storeFailure;
 
   RateLimitPolicy(
       List<Layer> layers,
       Map<String, ApiKey> apiKeys,
-      Map<LimiterAlgorithm, PlaygroundLimiter> playgroundLimiters) {
+      Map<LimiterAlgorithm, PlaygroundLimiter> playgroundLimiters,
+      StoreFailure storeFailure) {
     this.layers = List.copyOf(layers);
     this.apiKeys = Map.copyOf(apiKeys);
     this.playgroundLimiters = Map.copyOf(playgroundLimiters);
+    this.storeFailure = storeFailure;
   }
 
   public RateLimitOutcome evaluate(RateLimitRequest request) {
@@ -51,7 +61,11 @@ public final class RateLimitPolicy {
     if (demo != null && GET.equals(request.method())) {
       return evaluatePlayground(demo.getUriVariables().get("algorithm"), request.clientIp());
     }
-    return evaluateLayers(request, path);
+    try {
+      return evaluateLayers(request, path);
+    } catch (RateLimitStoreException e) {
+      return storeFailure.handle(e);
+    }
   }
 
   /** Removes idle keys from every limiter; returns the number of removed keys. */
@@ -110,6 +124,23 @@ public final class RateLimitPolicy {
     return key == null ? null : new Identity("client:" + key.client(), key.plan());
   }
 
+  /**
+   * What to do when the store fails.
+   *
+   * @param mode {@code ratelimit.redis-failure}
+   * @param errors counts every failed decision
+   */
+  record StoreFailure(RedisFailure mode, Counter errors) {
+
+    RateLimitOutcome handle(RateLimitStoreException e) {
+      errors.increment();
+      LOG.warn("Rate limit store failed, {}: {}", mode, e.getMessage());
+      return mode == RedisFailure.FAIL_OPEN
+          ? RateLimitOutcome.allowed(null)
+          : RateLimitOutcome.storeUnavailable();
+    }
+  }
+
   /** Who is calling, without the raw API key: {@code client:<id>} or {@code ip:<address>}. */
   record Identity(String key, String plan) {}
 
@@ -150,9 +181,17 @@ public final class RateLimitPolicy {
       return paths.stream().filter(p -> p.matches(path)).findFirst().orElse(null);
     }
 
-    /** {@code identity} is resolved for every layer except {@code ip}. */
+    /**
+     * {@code identity} is resolved for every layer except {@code ip}.
+     *
+     * @throws RateLimitStoreException naming this layer, if the store failed
+     */
     Decision acquire(RateLimitRequest request, @Nullable Identity identity, PathPattern matched) {
-      return counters.count(tryAcquire(request, identity, matched));
+      try {
+        return counters.count(tryAcquire(request, identity, matched));
+      } catch (RateLimitStoreException e) {
+        throw new RateLimitStoreException("layer '" + name + "': " + e.getMessage(), e);
+      }
     }
 
     private Decision tryAcquire(

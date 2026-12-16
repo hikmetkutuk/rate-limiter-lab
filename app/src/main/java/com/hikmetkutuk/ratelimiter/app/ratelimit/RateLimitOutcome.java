@@ -17,7 +17,9 @@ public record RateLimitOutcome(Status status, @Nullable Decision decision) {
   public enum Status {
     ALLOWED,
     RATE_LIMITED,
-    INVALID_API_KEY
+    INVALID_API_KEY,
+    /** The limiter store failed and {@code ratelimit.redis-failure} is {@code fail-closed}. */
+    STORE_UNAVAILABLE
   }
 
   static RateLimitOutcome allowed(@Nullable Decision tightest) {
@@ -30,5 +32,9 @@ public record RateLimitOutcome(Status status, @Nullable Decision decision) {
 
   static RateLimitOutcome invalidApiKey(@Nullable Decision tightest) {
     return new RateLimitOutcome(Status.INVALID_API_KEY, tightest);
+  }
+
+  static RateLimitOutcome storeUnavailable() {
+    return new RateLimitOutcome(Status.STORE_UNAVAILABLE, null);
   }
 }

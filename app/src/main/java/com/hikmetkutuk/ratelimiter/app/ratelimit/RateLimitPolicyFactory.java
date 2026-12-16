@@ -29,17 +29,21 @@ public final class RateLimitPolicyFactory {
 
   private RateLimitPolicyFactory() {}
 
+  /**
+   * @param layerLimiters creates the layer limiters; must match {@code properties.store()}
+   * @param clock clock of the in-memory playground limiters
+   */
   public static RateLimitPolicy create(
-      RateLimitProperties properties, Clock clock, RateLimitMetrics metrics) {
+      RateLimitProperties properties,
+      LayerLimiters layerLimiters,
+      Clock clock,
+      RateLimitMetrics metrics) {
     if (properties.store() == Store.REDIS) {
       requireRedisSupport(properties.layers());
-      // Redis limiters arrive with the distributed step; fail loudly instead of silently
-      // falling back to memory.
-      throw new IllegalStateException("ratelimit.store=redis is not implemented yet");
     }
     List<RateLimitPolicy.Layer> layers =
         properties.layers().stream()
-            .map(layer -> buildLayer(layer, properties, clock, metrics))
+            .map(layer -> buildLayer(layer, properties, layerLimiters, metrics))
             .toList();
     Map<LimiterAlgorithm, RateLimitPolicy.PlaygroundLimiter> playgroundLimiters =
         new EnumMap<>(LimiterAlgorithm.class);
@@ -50,7 +54,11 @@ public final class RateLimitPolicyFactory {
               algorithm.inMemory(clock, properties.playground()),
               metrics.decisions(PLAYGROUND_LAYER, algorithm)));
     }
-    return new RateLimitPolicy(layers, properties.apiKeys(), playgroundLimiters);
+    return new RateLimitPolicy(
+        layers,
+        properties.apiKeys(),
+        playgroundLimiters,
+        new RateLimitPolicy.StoreFailure(properties.redisFailure(), metrics.redisErrorCounter()));
   }
 
   private static void requireRedisSupport(List<RateLimitProperties.Layer> layers) {
@@ -67,7 +75,7 @@ public final class RateLimitPolicyFactory {
   private static RateLimitPolicy.Layer buildLayer(
       RateLimitProperties.Layer layer,
       RateLimitProperties properties,
-      Clock clock,
+      LayerLimiters layerLimiters,
       RateLimitMetrics metrics) {
     RateLimitMetrics.DecisionCounters counters = metrics.decisions(layer.name(), layer.algorithm());
     List<PathPattern> paths =
@@ -82,14 +90,14 @@ public final class RateLimitPolicyFactory {
             method,
             paths,
             null,
-            planLimiters(layer, properties, clock),
+            planLimiters(layer, properties, layerLimiters),
             counters);
       }
       Quota quota = layer.quota();
       if (quota == null || !layer.plans().isEmpty()) {
         throw new IllegalStateException("needs a quota and no plans");
       }
-      RateLimiter limiter = layer.algorithm().inMemory(clock, quota);
+      RateLimiter limiter = layerLimiters.create(layer.name(), layer.algorithm(), quota);
       return new RateLimitPolicy.Layer(
           layer.name(), layer.key(), method, paths, limiter, Map.of(), counters);
     } catch (IllegalStateException | IllegalArgumentException e) {
@@ -98,7 +106,9 @@ public final class RateLimitPolicyFactory {
   }
 
   private static Map<String, RateLimiter> planLimiters(
-      RateLimitProperties.Layer layer, RateLimitProperties properties, Clock clock) {
+      RateLimitProperties.Layer layer,
+      RateLimitProperties properties,
+      LayerLimiters layerLimiters) {
     if (layer.quota() != null) {
       throw new IllegalStateException("a plan layer takes plans, not a quota");
     }
@@ -112,7 +122,8 @@ public final class RateLimitPolicyFactory {
     }
     Map<String, RateLimiter> limiters = new HashMap<>();
     for (Map.Entry<String, Quota> plan : layer.plans().entrySet()) {
-      limiters.put(plan.getKey(), layer.algorithm().inMemory(clock, plan.getValue()));
+      limiters.put(
+          plan.getKey(), layerLimiters.create(layer.name(), layer.algorithm(), plan.getValue()));
     }
     return limiters;
   }

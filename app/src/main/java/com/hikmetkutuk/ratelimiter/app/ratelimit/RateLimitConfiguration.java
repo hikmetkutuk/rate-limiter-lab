@@ -1,10 +1,13 @@
 package com.hikmetkutuk.ratelimiter.app.ratelimit;
 
+import com.hikmetkutuk.ratelimiter.app.ratelimit.redis.RedisLayerLimiters;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.SchedulingConfigurer;
 
@@ -24,10 +27,19 @@ public class RateLimitConfiguration {
     return new RateLimitMetrics(registry);
   }
 
+  /** The Redis template is looked up only in Redis mode; memory mode never connects. */
   @Bean
   RateLimitPolicy rateLimitPolicy(
-      RateLimitProperties properties, Clock clock, RateLimitMetrics metrics) {
-    return RateLimitPolicyFactory.create(properties, clock, metrics);
+      RateLimitProperties properties,
+      Clock clock,
+      RateLimitMetrics metrics,
+      ObjectProvider<StringRedisTemplate> redis) {
+    LayerLimiters layerLimiters =
+        switch (properties.store()) {
+          case MEMORY -> LayerLimiters.inMemory(clock);
+          case REDIS -> new RedisLayerLimiters(redis.getObject());
+        };
+    return RateLimitPolicyFactory.create(properties, layerLimiters, clock, metrics);
   }
 
   @Bean
