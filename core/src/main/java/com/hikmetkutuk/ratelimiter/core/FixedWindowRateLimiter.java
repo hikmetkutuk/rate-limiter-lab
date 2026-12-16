@@ -23,14 +23,14 @@ public final class FixedWindowRateLimiter extends KeyedRateLimiter<FixedWindowRa
   }
 
   @Override
-  protected State newState(long nowMillis) {
+  State newState(long nowMillis) {
     State state = new State();
     state.windowStart = windowStartOf(nowMillis, windowMillis);
     return state;
   }
 
   @Override
-  protected Decision acquire(State state, int permits, long nowMillis) {
+  Decision acquire(State state, int permits, long nowMillis) {
     long windowStart = windowStartOf(nowMillis, windowMillis);
     if (windowStart != state.windowStart) {
       state.windowStart = windowStart;
@@ -45,7 +45,7 @@ public final class FixedWindowRateLimiter extends KeyedRateLimiter<FixedWindowRa
   }
 
   @Override
-  protected boolean isIdle(State state, long nowMillis) {
+  boolean isIdle(State state, long nowMillis) {
     return nowMillis >= state.windowStart + windowMillis;
   }
 }

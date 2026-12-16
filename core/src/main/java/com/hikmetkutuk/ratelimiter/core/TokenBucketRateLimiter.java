@@ -15,21 +15,25 @@ public final class TokenBucketRateLimiter extends KeyedRateLimiter<TokenBucketRa
 
   private final double refillPerMilli;
 
+  /** {@code limit} as a double; precision loss only above 2^53 tokens. */
+  private final double capacity;
+
   public TokenBucketRateLimiter(Clock clock, long capacity, double refillPerSecond) {
     super(clock, capacity);
     this.refillPerMilli = positiveRatePerMilli(refillPerSecond, "refillPerSecond");
+    this.capacity = (double) capacity;
   }
 
   @Override
-  protected State newState(long nowMillis) {
+  State newState(long nowMillis) {
     State state = new State();
-    state.tokens = limit;
+    state.tokens = capacity;
     state.lastRefill = nowMillis;
     return state;
   }
 
   @Override
-  protected Decision acquire(State state, int permits, long nowMillis) {
+  Decision acquire(State state, int permits, long nowMillis) {
     state.tokens = tokensAt(state, nowMillis);
     state.lastRefill = nowMillis;
     if (state.tokens >= permits) {
@@ -41,12 +45,13 @@ public final class TokenBucketRateLimiter extends KeyedRateLimiter<TokenBucketRa
   }
 
   @Override
-  protected boolean isIdle(State state, long nowMillis) {
-    return tokensAt(state, nowMillis) >= limit;
+  boolean isIdle(State state, long nowMillis) {
+    return tokensAt(state, nowMillis) >= capacity;
   }
 
   private double tokensAt(State state, long nowMillis) {
-    return Math.min(limit, state.tokens + (nowMillis - state.lastRefill) * refillPerMilli);
+    long elapsedMillis = nowMillis - state.lastRefill;
+    return Math.min(capacity, state.tokens + (double) elapsedMillis * refillPerMilli);
   }
 
   private static long remaining(State state) {
@@ -54,6 +59,6 @@ public final class TokenBucketRateLimiter extends KeyedRateLimiter<TokenBucketRa
   }
 
   private long resetAt(State state, long nowMillis) {
-    return nowMillis + ceilMillis((limit - state.tokens) / refillPerMilli);
+    return nowMillis + ceilMillis((capacity - state.tokens) / refillPerMilli);
   }
 }

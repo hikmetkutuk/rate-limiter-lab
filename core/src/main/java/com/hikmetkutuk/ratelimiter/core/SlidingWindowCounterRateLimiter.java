@@ -27,14 +27,14 @@ public final class SlidingWindowCounterRateLimiter
   }
 
   @Override
-  protected State newState(long nowMillis) {
+  State newState(long nowMillis) {
     State state = new State();
     state.windowStart = windowStartOf(nowMillis, windowMillis);
     return state;
   }
 
   @Override
-  protected Decision acquire(State state, int permits, long nowMillis) {
+  Decision acquire(State state, int permits, long nowMillis) {
     roll(state, nowMillis);
     double elapsed = nowMillis - (double) state.windowStart;
     double estimate = estimate(state, elapsed);
@@ -47,7 +47,7 @@ public final class SlidingWindowCounterRateLimiter
   }
 
   @Override
-  protected boolean isIdle(State state, long nowMillis) {
+  boolean isIdle(State state, long nowMillis) {
     return nowMillis >= state.windowStart + 2 * windowMillis;
   }
 

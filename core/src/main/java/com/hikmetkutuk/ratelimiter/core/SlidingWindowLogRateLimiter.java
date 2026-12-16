@@ -21,12 +21,12 @@ public final class SlidingWindowLogRateLimiter extends KeyedRateLimiter<Deque<Lo
   }
 
   @Override
-  protected Deque<Long> newState(long nowMillis) {
+  Deque<Long> newState(long nowMillis) {
     return new ArrayDeque<>();
   }
 
   @Override
-  protected Decision acquire(Deque<Long> log, int permits, long nowMillis) {
+  Decision acquire(Deque<Long> log, int permits, long nowMillis) {
     prune(log, nowMillis);
     if (log.size() + permits <= limit) {
       for (int i = 0; i < permits; i++) {
@@ -42,7 +42,7 @@ public final class SlidingWindowLogRateLimiter extends KeyedRateLimiter<Deque<Lo
   }
 
   @Override
-  protected boolean isIdle(Deque<Long> log, long nowMillis) {
+  boolean isIdle(Deque<Long> log, long nowMillis) {
     return log.isEmpty() || log.getLast() <= nowMillis - windowMillis;
   }
 

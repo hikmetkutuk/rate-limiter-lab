@@ -42,7 +42,7 @@ abstract class KeyedRateLimiter<S> implements RateLimiter {
     AtomicReference<Decision> result = new AtomicReference<>();
     states.compute(
         key,
-        (k, state) -> {
+        (_, state) -> {
           S current = state == null ? newState(now) : state;
           result.set(acquire(current, permits, now));
           return current;
@@ -57,7 +57,7 @@ abstract class KeyedRateLimiter<S> implements RateLimiter {
     for (String key : states.keySet()) {
       states.computeIfPresent(
           key,
-          (k, state) -> {
+          (_, state) -> {
             if (isIdle(state, now)) {
               removed.incrementAndGet();
               return null;
@@ -73,12 +73,12 @@ abstract class KeyedRateLimiter<S> implements RateLimiter {
     return states.size();
   }
 
-  protected abstract S newState(long nowMillis);
+  abstract S newState(long nowMillis);
 
-  protected abstract Decision acquire(S state, int permits, long nowMillis);
+  abstract Decision acquire(S state, int permits, long nowMillis);
 
   /** Returns {@code true} when the state behaves exactly like a freshly created one. */
-  protected abstract boolean isIdle(S state, long nowMillis);
+  abstract boolean isIdle(S state, long nowMillis);
 
   protected final Decision allow(long remaining, long resetAtMillis) {
     return new Decision(true, limit, remaining, Instant.ofEpochMilli(resetAtMillis), Duration.ZERO);

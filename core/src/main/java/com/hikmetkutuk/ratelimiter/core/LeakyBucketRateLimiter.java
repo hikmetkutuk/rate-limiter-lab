@@ -19,41 +19,46 @@ public final class LeakyBucketRateLimiter extends KeyedRateLimiter<LeakyBucketRa
 
   private final double leakPerMilli;
 
+  /** {@code limit} as a double; precision loss only above 2^53 units. */
+  private final double capacity;
+
   public LeakyBucketRateLimiter(Clock clock, long capacity, double leakPerSecond) {
     super(clock, capacity);
     this.leakPerMilli = positiveRatePerMilli(leakPerSecond, "leakPerSecond");
+    this.capacity = (double) capacity;
   }
 
   @Override
-  protected State newState(long nowMillis) {
+  State newState(long nowMillis) {
     State state = new State();
     state.lastLeak = nowMillis;
     return state;
   }
 
   @Override
-  protected Decision acquire(State state, int permits, long nowMillis) {
+  Decision acquire(State state, int permits, long nowMillis) {
     state.level = levelAt(state, nowMillis);
     state.lastLeak = nowMillis;
-    if (state.level + permits <= limit) {
+    if (state.level + permits <= capacity) {
       state.level += permits;
       return allow(remaining(state), resetAt(state, nowMillis));
     }
-    long retryAfter = ceilMillis((state.level + permits - limit) / leakPerMilli);
+    long retryAfter = ceilMillis((state.level + permits - capacity) / leakPerMilli);
     return reject(remaining(state), resetAt(state, nowMillis), retryAfter);
   }
 
   @Override
-  protected boolean isIdle(State state, long nowMillis) {
+  boolean isIdle(State state, long nowMillis) {
     return levelAt(state, nowMillis) <= 0;
   }
 
   private double levelAt(State state, long nowMillis) {
-    return Math.max(0, state.level - (nowMillis - state.lastLeak) * leakPerMilli);
+    long elapsedMillis = nowMillis - state.lastLeak;
+    return Math.max(0, state.level - (double) elapsedMillis * leakPerMilli);
   }
 
   private long remaining(State state) {
-    return (long) Math.floor(limit - state.level);
+    return (long) Math.floor(capacity - state.level);
   }
 
   private long resetAt(State state, long nowMillis) {
