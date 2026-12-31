@@ -1,0 +1,13 @@
+# Only what the image build needs; everything else stays out of the build context.
+*
+!gradlew
+!gradle/
+!settings.gradle.kts
+!build.gradle.kts
+!core/
+!app/
+!client/build.gradle.kts
+**/build/
+**/bin/
+**/src/test/
+**/.DS_Store

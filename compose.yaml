@@ -1,0 +1,61 @@
+# Two app instances behind Nginx, sharing their limits through Redis:
+#   docker compose up --build
+# Per-instance counters instead, so every limit doubles:
+#   RATELIMIT_STORE=memory docker compose up --build
+name: rate-limiter-lab
+
+x-app: &app
+  image: rate-limiter-lab-app
+  build: .
+  environment:
+    RATELIMIT_STORE: ${RATELIMIT_STORE:-redis}
+    SPRING_DATA_REDIS_HOST: redis
+    # Reachable from outside the container; the port is published on the host's loopback only.
+    MANAGEMENT_SERVER_ADDRESS: 0.0.0.0
+  depends_on:
+    redis:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/actuator/health"]
+    interval: 2s
+    timeout: 2s
+    retries: 30
+
+services:
+  redis:
+    image: redis:8.12.2-alpine
+    # Counters are short-lived, so nothing is written to disk.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  app1:
+    <<: *app
+    ports:
+      - "127.0.0.1:9091:9090"
+
+  app2:
+    <<: *app
+    ports:
+      - "127.0.0.1:9092:9090"
+
+  nginx:
+    image: nginx:1.30.9-alpine
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - ./docker/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      app1:
+        condition: service_healthy
+      app2:
+        condition: service_healthy
+    healthcheck:
+      # Port check only: a request would reach the app and spend someone's limit.
+      test: ["CMD", "nc", "-z", "127.0.0.1", "80"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
