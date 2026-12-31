@@ -23,8 +23,11 @@ x-ratelimit-reset: 1798702495
 Limit aşılınca durum 429 olur, `Retry-After` header'ı ve bir JSON gövdesi eklenir:
 
 ```json
-{"error":"rate_limit_exceeded","message":"Too many requests. Retry after 6 seconds.","retry_after":6}
+{"error":{"code":"rate_limit_exceeded","message":"Rate limit exceeded. Retry after 6 seconds."}}
 ```
+
+401 ve 503 yanıtları da aynı `error.code` ve `error.message` yapısını kullanır. Bekleme süresini mesajdan değil
+`Retry-After` header'ından oku.
 
 Spring'in hata biçimi `ProblemDetail` (RFC 9457) yerine bu sade gövde kullanılıyor. Hatalarını zaten `ProblemDetail` ile
 dönen bir API'de 429'un da aynı biçimde olması daha tutarlı olur.

@@ -28,7 +28,7 @@ scripts/demo.sh anonymous
 10  200  limit=10 remaining=0 retry-after=
 11  429  limit=10 remaining=0 retry-after=6
 ok: status of request 11 = 429
-{"error":"rate_limit_exceeded","message":"Too many requests. Retry after 6 seconds.","retry_after":6}
+{"error":{"code":"rate_limit_exceeded","message":"Rate limit exceeded. Retry after 6 seconds."}}
 ```
 
 Öteki senaryolar:
@@ -107,15 +107,15 @@ saniyede 15, 60,0. saniyede 15 istek daha gelir.
 | Sabit hızla işlemek, fazlasını bekletmek | Leaky bucket'ın kuyruk modeli. Bu repoda yok |
 | Birden çok instance | Paylaşılan sayaç, burada Redis + Lua |
 
-Reddetmek tek seçenek değildir. **Soft limit**, eşik aşıldığında isteği geçirir ama istemciyi uyarır ve olayı
-kaydeder. Yeni bir limiti devreye almadan önce kaç istemciyi etkileyeceğini görmek için kullanılabilir. Bu repo
-yalnızca reddeden limitleri uygular.
+Reddetmek tek seçenek değildir. **Soft limit**, limiti aşan istekleri belirli bir eşiğe kadar geçirir, uyarı header'ları
+döndürür ve olayı log'a yazar. **Throttling** ise istekleri kuyruğa alıp yavaşlatır, leaky bucket'ın kuyruk modeli
+budur. Bu repo yalnızca reddeden limitleri uygular.
 
 ## Gerçek dünya örnekleri
 
-Stripe uç noktaya göre farklı limitler kullanır ve istemciye de token bucket önerir. Buradaki `endpoint` katmanı ilk
-fikrin küçük bir örneğidir. GitHub kimlikli ve kimliksiz isteklere farklı kota verir; `plan` katmanı aynı ayrımı
-yapar. Yazı bu ikisini OpenAI ve Cloudflare ile birlikte [ayrıntılı anlatıyor][yazi].
+Stripe uç noktaya göre farklı limitler kullanır, istemciye de backoff, jitter ve token bucket önerir. Buradaki
+`endpoint` katmanı ilk fikrin küçük bir örneğidir. GitHub kimlikli ve kimliksiz isteklere farklı kota verir; `plan`
+katmanı aynı ayrımı yapar. Yazı bu ikisini OpenAI ve Cloudflare ile birlikte [ayrıntılı anlatıyor][yazi].
 
 ## Bilinçli sınırlar
 

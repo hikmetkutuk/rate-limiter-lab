@@ -57,7 +57,7 @@ class RedisFailureTest {
       mvc.perform(get(PAYMENTS))
           .andExpect(status().isServiceUnavailable())
           .andExpect(header().doesNotExist("x-ratelimit-limit"))
-          .andExpect(jsonPath("$.error").value("rate_limiter_unavailable"));
+          .andExpect(jsonPath("$.error.code").value("rate_limiter_unavailable"));
     }
   }
 

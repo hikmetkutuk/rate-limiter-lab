@@ -20,6 +20,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
@@ -58,8 +59,18 @@ class RateLimitFilterTest {
         .andExpect(header().string(RateLimitFilter.RESET_HEADER, Long.toString(fullAgain)))
         .andExpect(header().string("Retry-After", "6"))
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-        .andExpect(jsonPath("$.error").value("rate_limit_exceeded"))
-        .andExpect(jsonPath("$.retry_after").value(6));
+        .andExpect(
+            content()
+                .json(
+                    """
+                    {
+                      "error": {
+                        "code": "rate_limit_exceeded",
+                        "message": "Rate limit exceeded. Retry after 6 seconds."
+                      }
+                    }
+                    """,
+                    JsonCompareMode.STRICT));
   }
 
   @Test
@@ -89,7 +100,7 @@ class RateLimitFilterTest {
         .andExpect(status().isUnauthorized())
         .andExpect(header().string(RateLimitFilter.LIMIT_HEADER, "300"))
         .andExpect(header().string(RateLimitFilter.REMAINING_HEADER, "299"))
-        .andExpect(jsonPath("$.error").value("invalid_api_key"));
+        .andExpect(jsonPath("$.error.code").value("invalid_api_key"));
   }
 
   @Test

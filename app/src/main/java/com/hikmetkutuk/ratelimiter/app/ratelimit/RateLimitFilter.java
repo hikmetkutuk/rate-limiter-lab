@@ -37,14 +37,14 @@ public final class RateLimitFilter extends OncePerRequestFilter {
           PathPatternParser.defaultInstance.parse("/demo/**"));
 
   private static final String RATE_LIMITED_BODY =
-      "{\"error\":\"rate_limit_exceeded\","
-          + "\"message\":\"Too many requests. Retry after %d seconds.\","
-          + "\"retry_after\":%d}";
+      "{\"error\":{\"code\":\"rate_limit_exceeded\","
+          + "\"message\":\"Rate limit exceeded. Retry after %d seconds.\"}}";
   private static final String STORE_UNAVAILABLE_BODY =
-      "{\"error\":\"rate_limiter_unavailable\","
-          + "\"message\":\"Rate limiting is temporarily unavailable. Try again later.\"}";
+      "{\"error\":{\"code\":\"rate_limiter_unavailable\","
+          + "\"message\":\"Rate limiting is temporarily unavailable. Try again later.\"}}";
   private static final String INVALID_API_KEY_BODY =
-      "{\"error\":\"invalid_api_key\",\"message\":\"The X-API-Key header is not a known key.\"}";
+      "{\"error\":{\"code\":\"invalid_api_key\","
+          + "\"message\":\"The X-API-Key header is not a known key.\"}}";
 
   private final RateLimitPolicy policy;
 
@@ -99,7 +99,7 @@ public final class RateLimitFilter extends OncePerRequestFilter {
     writeJson(
         response,
         HttpStatus.TOO_MANY_REQUESTS,
-        String.format(Locale.ROOT, RATE_LIMITED_BODY, retryAfter, retryAfter));
+        String.format(Locale.ROOT, RATE_LIMITED_BODY, retryAfter));
   }
 
   private static void writeJson(HttpServletResponse response, HttpStatus status, String body)
