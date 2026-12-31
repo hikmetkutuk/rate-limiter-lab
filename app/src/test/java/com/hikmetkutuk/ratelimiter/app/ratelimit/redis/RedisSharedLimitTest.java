@@ -16,8 +16,8 @@ import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactor
 
 /**
  * Several application instances, each with its own Redis connection, share one limit. Plain {@code
- * GET} + {@code SET} would let more through; that race is shown by {@code demo.sh}, not tested,
- * because its result changes on every run.
+ * GET} + {@code SET} would let more through; {@code docs/guide/03-distributed.md} has a command
+ * that shows the race. It is not tested, because its result changes on every run.
  */
 class RedisSharedLimitTest {
 
