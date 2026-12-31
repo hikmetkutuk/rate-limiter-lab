@@ -1,8 +1,15 @@
 # Rate Limiter Lab
 
-[![CI](https://github.com/hikmetkutuk/rate-limiter-lab/actions/workflows/ci.yaml/badge.svg)](https://github.com/hikmetkutuk/rate-limiter-lab/actions/workflows/ci.yaml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Java 25](https://img.shields.io/badge/Java-25-orange.svg)
+[![CI](https://img.shields.io/github/actions/workflow/status/hikmetkutuk/rate-limiter-lab/ci.yaml?branch=main&logo=githubactions&logoColor=white&label=CI&style=for-the-badge)](https://github.com/hikmetkutuk/rate-limiter-lab/actions/workflows/ci.yaml)
+![GitHub repo size](https://img.shields.io/github/repo-size/hikmetkutuk/rate-limiter-lab?color=inactive&logo=github&style=for-the-badge)
+[![License: MIT](https://img.shields.io/static/v1?label=License&message=MIT&color=3DA639&style=for-the-badge)](LICENSE)
+
+![Java 25](https://img.shields.io/static/v1?logo=openjdk&logoColor=white&label=Java&message=25&color=E76F00&style=for-the-badge)
+![Spring Boot 4.2](https://img.shields.io/static/v1?logo=springboot&logoColor=white&label=Spring%20Boot&message=4.2&color=6DB33F&style=for-the-badge)
+![Redis 8.12](https://img.shields.io/static/v1?logo=redis&logoColor=white&label=Redis&message=8.12&color=DC382D&style=for-the-badge)
+![Nginx 1.30](https://img.shields.io/static/v1?logo=nginx&logoColor=white&label=Nginx&message=1.30&color=009639&style=for-the-badge)
+![Docker Compose](https://img.shields.io/static/v1?logo=docker&logoColor=white&label=Docker&message=Compose&color=2496ED&style=for-the-badge)
+
 
 > **English summary:** Rate limiting in Java 25 and Spring Boot: five algorithms written from scratch, layered
 > limits, shared counters with Redis + Lua, two instances behind Nginx and a retrying HTTP client. The code is in
