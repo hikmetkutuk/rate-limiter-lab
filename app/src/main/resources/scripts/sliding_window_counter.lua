@@ -25,7 +25,8 @@ local prev = tonumber(state[2]) or 0
 local cur = tonumber(state[3]) or 0
 
 -- In a new window the current count becomes "previous"; after a skipped window both are zero.
-if start ~= window_start then
+-- The Redis clock can move back after a failover: the counts then stay in the later window.
+if window_start > start then
   if window_start == start + window then
     prev = cur
   else
@@ -35,7 +36,8 @@ if start ~= window_start then
   start = window_start
 end
 
-local estimate = prev * (1 - (now - start) / window) + cur
+local elapsed = math.max(0, now - start)
+local estimate = prev * (1 - elapsed / window) + cur
 local allowed = 0
 local remaining
 local retry_after = 0

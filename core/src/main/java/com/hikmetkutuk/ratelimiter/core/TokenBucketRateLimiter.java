@@ -5,6 +5,8 @@ import java.time.Clock;
 /**
  * Token bucket: the bucket starts full with {@code capacity} tokens and refills at {@code
  * refillPerSecond}; every request spends tokens. Allows bursts up to the capacity.
+ *
+ * <p>If the clock steps back, refilling pauses until the clock reaches the last refill again.
  */
 public final class TokenBucketRateLimiter extends KeyedRateLimiter<TokenBucketRateLimiter.State> {
 
@@ -35,13 +37,13 @@ public final class TokenBucketRateLimiter extends KeyedRateLimiter<TokenBucketRa
   @Override
   Decision acquire(State state, int permits, long nowMillis) {
     state.tokens = tokensAt(state, nowMillis);
-    state.lastRefill = nowMillis;
+    state.lastRefill = Math.max(state.lastRefill, nowMillis);
     if (state.tokens >= permits) {
       state.tokens -= permits;
-      return allow(remaining(state), resetAt(state, nowMillis));
+      return allow(remaining(state), resetAt(state));
     }
-    long retryAfter = ceilMillis((permits - state.tokens) / refillPerMilli);
-    return reject(remaining(state), resetAt(state, nowMillis), retryAfter);
+    long fitsAt = state.lastRefill + ceilMillis((permits - state.tokens) / refillPerMilli);
+    return reject(remaining(state), resetAt(state), fitsAt - nowMillis);
   }
 
   @Override
@@ -50,15 +52,15 @@ public final class TokenBucketRateLimiter extends KeyedRateLimiter<TokenBucketRa
   }
 
   private double tokensAt(State state, long nowMillis) {
-    long elapsedMillis = nowMillis - state.lastRefill;
-    return Math.min(capacity, state.tokens + (double) elapsedMillis * refillPerMilli);
+    double elapsed = (double) elapsedMillis(state.lastRefill, nowMillis);
+    return Math.min(capacity, state.tokens + elapsed * refillPerMilli);
   }
 
   private static long remaining(State state) {
     return (long) Math.floor(state.tokens);
   }
 
-  private long resetAt(State state, long nowMillis) {
-    return nowMillis + ceilMillis((capacity - state.tokens) / refillPerMilli);
+  private long resetAt(State state) {
+    return state.lastRefill + ceilMillis((capacity - state.tokens) / refillPerMilli);
   }
 }

@@ -2,6 +2,7 @@
 plugins {
     `java-library`
     application
+    id("com.diffplug.spotless")
 }
 
 application {

@@ -1,6 +1,8 @@
 // Spring Boot: rate limit filter and layers, Redis + Lua limiters, metrics, demo API.
 plugins {
+    java
     id("org.springframework.boot")
+    id("com.diffplug.spotless")
 }
 
 dependencies {

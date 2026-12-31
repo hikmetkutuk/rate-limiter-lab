@@ -16,6 +16,11 @@ import java.util.concurrent.atomic.AtomicReference;
  * key are serialized, different keys never wait for each other. Eviction is atomic per key as well
  * ({@code computeIfPresent}), so it cannot race with a request.
  *
+ * <p>The clock is read inside {@code compute} too. Read before it, a request could take the time
+ * just before a window boundary and be applied after a request that already opened the new window.
+ * The clock itself may still step back (NTP), so algorithms must accept a {@code nowMillis} that is
+ * earlier than the state.
+ *
  * @param <S> mutable, algorithm specific state
  */
 abstract class KeyedRateLimiter<S> implements RateLimiter {
@@ -38,11 +43,11 @@ abstract class KeyedRateLimiter<S> implements RateLimiter {
     if (permits < 1 || permits > limit) {
       throw new IllegalArgumentException("permits must be in [1, " + limit + "]");
     }
-    long now = clock.millis();
     AtomicReference<Decision> result = new AtomicReference<>();
     states.compute(
         key,
         (_, state) -> {
+          long now = clock.millis();
           S current = state == null ? newState(now) : state;
           result.set(acquire(current, permits, now));
           return current;
@@ -95,6 +100,11 @@ abstract class KeyedRateLimiter<S> implements RateLimiter {
 
   protected static long ceilMillis(double millis) {
     return (long) Math.ceil(millis);
+  }
+
+  /** Time since {@code sinceMillis}; zero, never negative, when the clock has stepped back. */
+  protected static long elapsedMillis(long sinceMillis, long nowMillis) {
+    return Math.max(0, nowMillis - sinceMillis);
   }
 
   /** Start of the epoch-aligned window that contains {@code nowMillis}. */

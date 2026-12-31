@@ -60,4 +60,18 @@ class WindowRateLimiterTest {
     Decision pair = limiter.tryAcquire(KEY, 2);
     assertThat(pair.retryAfter()).isEqualTo(Duration.ofSeconds(6));
   }
+
+  /** An entry added after the clock stepped back must not hide the later ones from eviction. */
+  @Test
+  void slidingWindowLogKeepsLaterEntriesWhenTheClockStepsBack() {
+    ManualClock clock = new ManualClock(EPOCH.plusSeconds(60));
+    var limiter = new SlidingWindowLogRateLimiter(clock, 3, TEN_SECONDS);
+    fire(limiter, KEY, 2);
+    clock.set(EPOCH.plusSeconds(30));
+    fire(limiter, KEY, 1);
+    clock.set(EPOCH.plusSeconds(60));
+
+    assertThat(limiter.evictIdle()).isZero();
+    assertThat(limiter.tryAcquire(KEY).allowed()).isFalse();
+  }
 }

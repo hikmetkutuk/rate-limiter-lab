@@ -7,10 +7,12 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
@@ -127,5 +129,94 @@ class RateLimiterContractTest {
     }
 
     assertThat(allowed).hasValue(100);
+  }
+
+  /** {@code Clock.systemUTC()} can step back (NTP): spent quota must not come back with it. */
+  @ParameterizedTest
+  @EnumSource(Algorithm.class)
+  void clockSteppingBackGrantsNoExtraQuota(Algorithm algorithm) {
+    ManualClock clock = new ManualClock(EPOCH.plusSeconds(150));
+    RateLimiter limiter = algorithm.create(clock, 3, MINUTE);
+    fire(limiter, KEY, 3);
+
+    clock.advance(MINUTE.negated());
+    Decision rejected = limiter.tryAcquire(KEY);
+
+    assertThat(rejected.allowed()).isFalse();
+    assertThat(rejected.remaining()).isZero();
+    assertThat(limiter.evictIdle()).isZero();
+
+    clock.advance(rejected.retryAfter().minusMillis(1));
+    assertThat(limiter.tryAcquire(KEY).allowed()).isFalse();
+    clock.advance(Duration.ofMillis(1));
+    assertThat(limiter.tryAcquire(KEY).allowed()).isTrue();
+  }
+
+  /** The time between the two clock positions has already been counted once. */
+  @ParameterizedTest
+  @EnumSource(Algorithm.class)
+  void clockReturningAfterAStepBackGrantsNoExtraQuota(Algorithm algorithm) {
+    ManualClock clock = new ManualClock(EPOCH.plusSeconds(150));
+    RateLimiter limiter = algorithm.create(clock, 3, MINUTE);
+    fire(limiter, KEY, 3);
+    Instant resetAt = limiter.tryAcquire(KEY).resetAt();
+
+    clock.advance(MINUTE.negated());
+    assertThat(limiter.tryAcquire(KEY).resetAt()).isEqualTo(resetAt);
+    clock.advance(MINUTE);
+
+    assertThat(fire(limiter, KEY, 3)).isZero();
+  }
+
+  /**
+   * Time moves on every read while many threads share one key. A request that read the time before
+   * a window boundary must not be applied after one that read it later.
+   */
+  @ParameterizedTest
+  @EnumSource(Algorithm.class)
+  void concurrentRequestsHoldTheLimitAcrossWindowBoundaries(Algorithm algorithm) {
+    int threads = 16;
+    int requestsPerThread = 20_000;
+    long windowMillis = 20;
+    long limit = 5;
+    RateLimiter limiter =
+        algorithm.create(new TickingClock(), limit, Duration.ofMillis(windowMillis));
+    AtomicInteger allowed = new AtomicInteger();
+
+    try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {
+      for (int i = 0; i < threads; i++) {
+        pool.execute(() -> allowed.addAndGet(fire(limiter, KEY, requestsPerThread)));
+      }
+    }
+
+    long windows = threads * requestsPerThread / windowMillis;
+    // One extra limit: buckets start full and refill during the first window.
+    assertThat(allowed.get()).isPositive().isLessThanOrEqualTo((int) (limit * (windows + 1)));
+  }
+
+  /** Every read is one millisecond later than the previous one, on any thread. */
+  private static final class TickingClock extends Clock {
+
+    private final AtomicLong now = new AtomicLong();
+
+    @Override
+    public long millis() {
+      return now.getAndIncrement();
+    }
+
+    @Override
+    public Instant instant() {
+      return Instant.ofEpochMilli(millis());
+    }
+
+    @Override
+    public ZoneId getZone() {
+      return ZoneOffset.UTC;
+    }
+
+    @Override
+    public Clock withZone(ZoneId zone) {
+      return this;
+    }
   }
 }

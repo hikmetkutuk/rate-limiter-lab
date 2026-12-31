@@ -8,6 +8,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.actuate.autoconfigure.web.server.ManagementServerProperties;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalManagementPort;
@@ -44,6 +46,13 @@ class ManagementEndpointTest {
   @Test
   void actuatorIsNotServedOnTheApplicationPort() throws Exception {
     assertThat(get(serverPort, PROMETHEUS).statusCode()).isEqualTo(404);
+  }
+
+  /** The port has no authentication, so it must not be reachable from the network by default. */
+  @Test
+  void managementPortListensOnLoopbackOnly(@Autowired ManagementServerProperties management) {
+    assertThat(management.getAddress()).isNotNull();
+    assertThat(management.getAddress().isLoopbackAddress()).isTrue();
   }
 
   private HttpResponse<String> get(int port, String path) throws IOException, InterruptedException {

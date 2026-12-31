@@ -22,8 +22,10 @@ end
 local state = redis.call('HMGET', KEYS[1], 'tokens', 'ts')
 local tokens = tonumber(state[1]) or capacity
 local last = tonumber(state[2]) or now
--- The Redis clock can move back after a failover; never refill by a negative amount.
-tokens = math.min(capacity, tokens + math.max(0, now - last) * refill_per_ms)
+-- The Redis clock can move back after a failover: refilling then pauses until it reaches the last
+-- refill again. Storing the earlier time would refill the same period twice.
+local refilled_at = math.max(last, now)
+tokens = math.min(capacity, tokens + (refilled_at - last) * refill_per_ms)
 
 local allowed = 0
 local retry_after = 0
@@ -31,14 +33,14 @@ if tokens >= permits then
   tokens = tokens - permits
   allowed = 1
 else
-  retry_after = math.ceil((permits - tokens) / refill_per_ms)
+  retry_after = refilled_at + math.ceil((permits - tokens) / refill_per_ms) - now
 end
 
 -- A full bucket behaves like a missing key, so the key expires exactly then
 -- (the in-memory evictIdle() counterpart).
-local until_full = math.ceil((capacity - tokens) / refill_per_ms)
+local full_at = refilled_at + math.ceil((capacity - tokens) / refill_per_ms)
 -- %.17g keeps every bit of the double, whatever number conversion the Redis version uses.
-redis.call('HSET', KEYS[1], 'tokens', string.format('%.17g', tokens), 'ts', now)
-redis.call('PEXPIRE', KEYS[1], math.max(1, until_full))
+redis.call('HSET', KEYS[1], 'tokens', string.format('%.17g', tokens), 'ts', refilled_at)
+redis.call('PEXPIRE', KEYS[1], math.max(1, full_at - now))
 
-return {allowed, math.floor(tokens), now + until_full, retry_after}
+return {allowed, math.floor(tokens), full_at, retry_after}

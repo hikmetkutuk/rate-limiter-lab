@@ -1,6 +1,8 @@
 package com.hikmetkutuk.ratelimiter.app.ratelimit;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -17,6 +19,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
@@ -29,6 +32,7 @@ class RateLimitFilterTest {
   private static final String CLIENT_IP = "203.0.113.7";
   private static final String PAYMENTS = "/api/payments";
   private static final String PAYMENT_BODY = "{\"amount\":1000,\"currency\":\"EUR\"}";
+  private static final String TOKEN_BUCKET_DEMO = "/demo/token-bucket";
   private static final String UNKNOWN_KEY = "not-a-key";
 
   @Autowired private MockMvc mvc;
@@ -122,6 +126,18 @@ class RateLimitFilterTest {
     mvc.perform(fromClient(get("/demo/fixed-window")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.algorithm").value("fixed-window"));
+  }
+
+  @Test
+  void headSpendsThePlaygroundQuotaOfGet() throws Exception {
+    for (int i = 0; i < 5; i++) {
+      mvc.perform(fromClient(get(TOKEN_BUCKET_DEMO))).andExpect(status().isOk());
+    }
+
+    MockHttpServletResponse rejected =
+        mvc.perform(fromClient(head(TOKEN_BUCKET_DEMO))).andReturn().getResponse();
+    assertThat(rejected.getStatus()).isEqualTo(429);
+    assertThat(rejected.getHeader(RateLimitFilter.LIMIT_HEADER)).isEqualTo("5");
   }
 
   @Test

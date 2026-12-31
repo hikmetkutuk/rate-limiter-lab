@@ -17,7 +17,7 @@ public final class RateLimitMetrics {
   /** Limiter keys removed by the idle key cleanup. */
   public static final String EVICTED_KEYS = "ratelimit.evicted.keys";
 
-  /** Decisions that failed because Redis did not answer; the log names the layer. */
+  /** Decisions that failed because Redis did not answer; the (throttled) log names the layer. */
   public static final String REDIS_ERRORS = "ratelimit.redis.errors";
 
   static final String LAYER_TAG = "layer";

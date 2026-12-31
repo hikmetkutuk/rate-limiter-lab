@@ -9,6 +9,8 @@ import java.time.Clock;
  * <p>In the counter model the accept/reject decisions mirror a token bucket with the same capacity
  * and rate; the two only differ in the queue model (holding requests and processing them at a
  * constant rate), which is outside the first release.
+ *
+ * <p>If the clock steps back, draining pauses until the clock reaches the last leak again.
  */
 public final class LeakyBucketRateLimiter extends KeyedRateLimiter<LeakyBucketRateLimiter.State> {
 
@@ -38,13 +40,13 @@ public final class LeakyBucketRateLimiter extends KeyedRateLimiter<LeakyBucketRa
   @Override
   Decision acquire(State state, int permits, long nowMillis) {
     state.level = levelAt(state, nowMillis);
-    state.lastLeak = nowMillis;
+    state.lastLeak = Math.max(state.lastLeak, nowMillis);
     if (state.level + permits <= capacity) {
       state.level += permits;
-      return allow(remaining(state), resetAt(state, nowMillis));
+      return allow(remaining(state), resetAt(state));
     }
-    long retryAfter = ceilMillis((state.level + permits - capacity) / leakPerMilli);
-    return reject(remaining(state), resetAt(state, nowMillis), retryAfter);
+    long fitsAt = state.lastLeak + ceilMillis((state.level + permits - capacity) / leakPerMilli);
+    return reject(remaining(state), resetAt(state), fitsAt - nowMillis);
   }
 
   @Override
@@ -53,15 +55,15 @@ public final class LeakyBucketRateLimiter extends KeyedRateLimiter<LeakyBucketRa
   }
 
   private double levelAt(State state, long nowMillis) {
-    long elapsedMillis = nowMillis - state.lastLeak;
-    return Math.max(0, state.level - (double) elapsedMillis * leakPerMilli);
+    double elapsed = (double) elapsedMillis(state.lastLeak, nowMillis);
+    return Math.max(0, state.level - elapsed * leakPerMilli);
   }
 
   private long remaining(State state) {
     return (long) Math.floor(capacity - state.level);
   }
 
-  private long resetAt(State state, long nowMillis) {
-    return nowMillis + ceilMillis(state.level / leakPerMilli);
+  private long resetAt(State state) {
+    return state.lastLeak + ceilMillis(state.level / leakPerMilli);
   }
 }

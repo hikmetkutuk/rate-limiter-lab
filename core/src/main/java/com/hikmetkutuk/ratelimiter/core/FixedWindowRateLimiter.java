@@ -7,6 +7,8 @@ import java.time.Duration;
  * Fixed window: time is split into epoch-aligned windows and the counter restarts in each one.
  *
  * <p>Weakness: around a window boundary up to twice the limit can pass.
+ *
+ * <p>If the clock steps back, the count stays in the later window until the clock reaches it again.
  */
 public final class FixedWindowRateLimiter extends KeyedRateLimiter<FixedWindowRateLimiter.State> {
 
@@ -32,11 +34,11 @@ public final class FixedWindowRateLimiter extends KeyedRateLimiter<FixedWindowRa
   @Override
   Decision acquire(State state, int permits, long nowMillis) {
     long windowStart = windowStartOf(nowMillis, windowMillis);
-    if (windowStart != state.windowStart) {
+    if (windowStart > state.windowStart) {
       state.windowStart = windowStart;
       state.count = 0;
     }
-    long windowEnd = windowStart + windowMillis;
+    long windowEnd = state.windowStart + windowMillis;
     if (state.count + permits <= limit) {
       state.count += permits;
       return allow(limit - state.count, windowEnd);

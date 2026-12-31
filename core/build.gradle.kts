@@ -2,4 +2,5 @@
 plugins {
     `java-library`
     `java-test-fixtures`
+    id("com.diffplug.spotless")
 }

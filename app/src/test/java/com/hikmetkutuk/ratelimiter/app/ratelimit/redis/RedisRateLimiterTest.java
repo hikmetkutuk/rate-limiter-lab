@@ -28,6 +28,7 @@ class RedisRateLimiterTest {
   private static final Instant EPOCH = Instant.EPOCH;
   private static final Duration MINUTE = Duration.ofMinutes(1);
   private static final int STEPS = 5_000;
+  private static final int BACKWARD_STEP_EVERY = 10;
 
   private static LettuceConnectionFactory connection;
   private static StringRedisTemplate redis;
@@ -108,6 +109,27 @@ class RedisRateLimiterTest {
     assertThat(redis.getExpire(PREFIX + KEY, TimeUnit.MILLISECONDS)).isBetween(89_000L, 90_000L);
   }
 
+  /** Redis TIME can step back after a failover and catch up later: that is not refill time. */
+  @Test
+  void tokenBucketIsNotRefilledTwiceWhenTheClockStepsBackAndReturns() {
+    ManualClock clock = new ManualClock(EPOCH.plusSeconds(150));
+    var lua = new RedisTokenBucketRateLimiter(redis, PREFIX, 3, 0.05, clock::millis);
+    assertThat(fire(lua, 3)).isEqualTo(3);
+
+    clock.advance(MINUTE.negated());
+    Decision rejected = lua.tryAcquire(KEY);
+
+    assertThat(rejected.allowed()).isFalse();
+    // 60 s until the clock is back where the tokens were spent, 20 s for one token.
+    assertThat(rejected.retryAfter()).isEqualTo(Duration.ofSeconds(80));
+    assertThat(rejected.resetAt()).isEqualTo(EPOCH.plusSeconds(210));
+    // The key must outlive the step back too: 60 s + 60 s until the bucket is full.
+    assertThat(redis.getExpire(PREFIX + KEY, TimeUnit.MILLISECONDS)).isBetween(119_000L, 120_000L);
+
+    clock.advance(MINUTE);
+    assertThat(fire(lua, 3)).isZero();
+  }
+
   /** Without a test clock the script reads Redis TIME, not the application's clock. */
   @Test
   void usesRedisTimeWhenNoClockIsGiven() {
@@ -141,7 +163,10 @@ class RedisRateLimiterTest {
       RateLimiter core, RateLimiter lua, ManualClock clock, int maxStepMillis, int maxPermits) {
     Random random = new Random(42);
     for (int step = 0; step < STEPS; step++) {
-      clock.advance(Duration.ofMillis(random.nextInt(maxStepMillis)));
+      int stepMillis = random.nextInt(maxStepMillis);
+      // Now and then the clock steps back, as Redis TIME can after a failover.
+      boolean back = step % BACKWARD_STEP_EVERY == BACKWARD_STEP_EVERY - 1;
+      clock.advance(Duration.ofMillis(back ? -stepMillis : stepMillis));
       int permits = 1 + random.nextInt(maxPermits);
       Decision expected = core.tryAcquire(KEY, permits);
 

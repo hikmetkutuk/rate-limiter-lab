@@ -9,6 +9,8 @@ import java.time.Duration;
  *
  * <p>{@code estimate = previous × (1 − elapsed / W) + current}. Example from the article: 42 × 0.75
  * + 18 = 49.5. A request passes when {@code estimate + permits <= limit}.
+ *
+ * <p>If the clock steps back, the counts stay in the later window until the clock reaches it again.
  */
 public final class SlidingWindowCounterRateLimiter
     extends KeyedRateLimiter<SlidingWindowCounterRateLimiter.State> {
@@ -36,9 +38,9 @@ public final class SlidingWindowCounterRateLimiter
   @Override
   Decision acquire(State state, int permits, long nowMillis) {
     roll(state, nowMillis);
-    double elapsed = nowMillis - (double) state.windowStart;
+    double elapsed = (double) elapsedMillis(state.windowStart, nowMillis);
     double estimate = estimate(state, elapsed);
-    if (estimate + permits <= limit) {
+    if (estimate + permits <= (double) limit) {
       state.current += permits;
       return allow(remaining(estimate + permits), resetAt(state, nowMillis));
     }
@@ -54,7 +56,7 @@ public final class SlidingWindowCounterRateLimiter
   /** Shifts the current count into "previous" when a new window has started. */
   private void roll(State state, long nowMillis) {
     long windowStart = windowStartOf(nowMillis, windowMillis);
-    if (windowStart == state.windowStart) {
+    if (windowStart <= state.windowStart) {
       return;
     }
     state.previous = windowStart == state.windowStart + windowMillis ? state.current : 0;
@@ -63,11 +65,12 @@ public final class SlidingWindowCounterRateLimiter
   }
 
   private double estimate(State state, double elapsedMillis) {
-    return state.previous * (1 - elapsedMillis / windowMillis) + state.current;
+    return (double) state.previous * (1 - elapsedMillis / (double) windowMillis)
+        + (double) state.current;
   }
 
   private long remaining(double used) {
-    return Math.max(0, (long) Math.floor(limit - used));
+    return Math.max(0, (long) Math.floor((double) limit - used));
   }
 
   /**
@@ -91,11 +94,12 @@ public final class SlidingWindowCounterRateLimiter
   private long retryAfter(State state, int permits, long nowMillis) {
     long free = limit - state.current - permits;
     if (free >= 0) {
-      double elapsedNeeded = windowMillis * (1 - (double) free / state.previous);
-      return ceilMillis(state.windowStart + elapsedNeeded - nowMillis);
+      double elapsedNeeded = (double) windowMillis * (1 - (double) free / (double) state.previous);
+      return ceilMillis((double) state.windowStart + elapsedNeeded - (double) nowMillis);
     }
     long nextStart = state.windowStart + windowMillis;
-    double elapsedNeeded = windowMillis * (1 - (double) (limit - permits) / state.current);
-    return ceilMillis(nextStart + elapsedNeeded - nowMillis);
+    double elapsedNeeded =
+        (double) windowMillis * (1 - (double) (limit - permits) / (double) state.current);
+    return ceilMillis((double) nextStart + elapsedNeeded - (double) nowMillis);
   }
 }

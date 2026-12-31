@@ -10,6 +10,8 @@ import java.util.Iterator;
  * Sliding window log: every permit is stored as a timestamp; the window is {@code (now - W, now]}.
  *
  * <p>Exact, but memory grows with the limit: up to {@code limit} timestamps per key.
+ *
+ * <p>Timestamps never decrease: if the clock steps back, new entries repeat the latest one.
  */
 public final class SlidingWindowLogRateLimiter extends KeyedRateLimiter<Deque<Long>> {
 
@@ -29,8 +31,9 @@ public final class SlidingWindowLogRateLimiter extends KeyedRateLimiter<Deque<Lo
   Decision acquire(Deque<Long> log, int permits, long nowMillis) {
     prune(log, nowMillis);
     if (log.size() + permits <= limit) {
+      long timestamp = log.isEmpty() ? nowMillis : Math.max(nowMillis, log.getLast());
       for (int i = 0; i < permits; i++) {
-        log.addLast(nowMillis);
+        log.addLast(timestamp);
       }
       return allow(limit - log.size(), log.getLast() + windowMillis);
     }

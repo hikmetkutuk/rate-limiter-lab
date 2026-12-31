@@ -14,30 +14,34 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpMethod;
 import org.springframework.web.util.pattern.PathPattern;
 import org.springframework.web.util.pattern.PathPatternParser;
 
 /**
  * Builds a {@link RateLimitPolicy} from the configuration and rejects combinations that Bean
- * Validation cannot see. Every problem is an {@link IllegalStateException} naming the layer, which
- * stops the application at startup.
+ * Validation cannot see: an unknown HTTP method, a repeated layer name, a missing plan. Every
+ * problem is an {@link IllegalStateException} naming the layer, which stops the application at
+ * startup.
  */
 public final class RateLimitPolicyFactory {
 
-  /** {@code layer} tag of the {@code /demo/{algorithm}} counters. */
+  /** {@code layer} tag of the {@code /demo/{algorithm}} counters; no layer can take this name. */
   static final String PLAYGROUND_LAYER = "playground";
 
   private RateLimitPolicyFactory() {}
 
   /**
    * @param layerLimiters creates the layer limiters; must match {@code properties.store()}
-   * @param clock clock of the in-memory playground limiters
+   * @param clock clock of the in-memory playground limiters and of the store failure warnings
    */
   public static RateLimitPolicy create(
       RateLimitProperties properties,
       LayerLimiters layerLimiters,
       Clock clock,
       RateLimitMetrics metrics) {
+    requireUniqueNames(properties.layers());
     if (properties.store() == Store.REDIS) {
       requireRedisSupport(properties.layers());
     }
@@ -45,27 +49,47 @@ public final class RateLimitPolicyFactory {
         properties.layers().stream()
             .map(layer -> buildLayer(layer, properties, layerLimiters, metrics))
             .toList();
-    Map<LimiterAlgorithm, RateLimitPolicy.PlaygroundLimiter> playgroundLimiters =
-        new EnumMap<>(LimiterAlgorithm.class);
-    for (LimiterAlgorithm algorithm : LimiterAlgorithm.values()) {
-      playgroundLimiters.put(
-          algorithm,
-          new RateLimitPolicy.PlaygroundLimiter(
-              algorithm.inMemory(clock, properties.playground()),
-              metrics.decisions(PLAYGROUND_LAYER, algorithm)));
-    }
     return new RateLimitPolicy(
         layers,
         properties.apiKeys(),
-        playgroundLimiters,
-        new RateLimitPolicy.StoreFailure(properties.redisFailure(), metrics.redisErrorCounter()));
+        playgroundLimiters(properties.playground(), clock, metrics),
+        new RateLimitPolicy.StoreFailure(
+            properties.redisFailure(), metrics.redisErrorCounter(), clock));
+  }
+
+  private static Map<LimiterAlgorithm, RateLimitPolicy.PlaygroundLimiter> playgroundLimiters(
+      Quota quota, Clock clock, RateLimitMetrics metrics) {
+    Map<LimiterAlgorithm, RateLimitPolicy.PlaygroundLimiter> limiters =
+        new EnumMap<>(LimiterAlgorithm.class);
+    try {
+      for (LimiterAlgorithm algorithm : LimiterAlgorithm.values()) {
+        limiters.put(
+            algorithm,
+            new RateLimitPolicy.PlaygroundLimiter(
+                algorithm.inMemory(clock, quota), metrics.decisions(PLAYGROUND_LAYER, algorithm)));
+      }
+    } catch (IllegalStateException | IllegalArgumentException e) {
+      throw layerError(PLAYGROUND_LAYER, e);
+    }
+    return limiters;
+  }
+
+  /** The name is part of the Redis key and a metric tag: equal names would share both. */
+  private static void requireUniqueNames(List<RateLimitProperties.Layer> layers) {
+    Set<String> used = new HashSet<>();
+    used.add(PLAYGROUND_LAYER);
+    for (RateLimitProperties.Layer layer : layers) {
+      if (!used.add(layer.name())) {
+        throw layerError(layer.name(), "the name is already in use");
+      }
+    }
   }
 
   private static void requireRedisSupport(List<RateLimitProperties.Layer> layers) {
     for (RateLimitProperties.Layer layer : layers) {
       if (!layer.algorithm().isRedisSupported()) {
         throw layerError(
-            layer,
+            layer.name(),
             layer.algorithm().getSlug()
                 + " has no Redis implementation; use sliding-window-counter or token-bucket");
       }
@@ -78,11 +102,10 @@ public final class RateLimitPolicyFactory {
       LayerLimiters layerLimiters,
       RateLimitMetrics metrics) {
     RateLimitMetrics.DecisionCounters counters = metrics.decisions(layer.name(), layer.algorithm());
-    List<PathPattern> paths =
-        layer.paths().stream().map(PathPatternParser.defaultInstance::parse).toList();
-    String configured = layer.method();
-    String method = configured == null ? null : configured.toUpperCase(Locale.ROOT);
     try {
+      List<PathPattern> paths =
+          layer.paths().stream().map(PathPatternParser.defaultInstance::parse).toList();
+      String method = knownMethod(layer.method());
       if (layer.key() == KeyType.PLAN) {
         return new RateLimitPolicy.Layer(
             layer.name(),
@@ -101,8 +124,22 @@ public final class RateLimitPolicyFactory {
       return new RateLimitPolicy.Layer(
           layer.name(), layer.key(), method, paths, limiter, Map.of(), counters);
     } catch (IllegalStateException | IllegalArgumentException e) {
-      throw layerError(layer, e);
+      throw layerError(layer.name(), e);
     }
+  }
+
+  /** Upper-cases {@code configured}; {@code null} stays {@code null} and matches every method. */
+  private static @Nullable String knownMethod(@Nullable String configured) {
+    if (configured == null) {
+      return null;
+    }
+    HttpMethod method = HttpMethod.valueOf(configured.toUpperCase(Locale.ROOT));
+    List<HttpMethod> known = List.of(HttpMethod.values());
+    if (!known.contains(method)) {
+      throw new IllegalStateException(
+          "unknown HTTP method '" + configured + "', expected one of " + known);
+    }
+    return method.name();
   }
 
   private static Map<String, RateLimiter> planLimiters(
@@ -128,16 +165,15 @@ public final class RateLimitPolicyFactory {
     return limiters;
   }
 
-  private static IllegalStateException layerError(RateLimitProperties.Layer layer, String message) {
-    return new IllegalStateException(layerPrefix(layer) + message);
+  private static IllegalStateException layerError(String layerName, String message) {
+    return new IllegalStateException(layerPrefix(layerName) + message);
   }
 
-  private static IllegalStateException layerError(
-      RateLimitProperties.Layer layer, RuntimeException cause) {
-    return new IllegalStateException(layerPrefix(layer) + cause.getMessage(), cause);
+  private static IllegalStateException layerError(String layerName, RuntimeException cause) {
+    return new IllegalStateException(layerPrefix(layerName) + cause.getMessage(), cause);
   }
 
-  private static String layerPrefix(RateLimitProperties.Layer layer) {
-    return "rate limit layer '" + layer.name() + "': ";
+  private static String layerPrefix(String layerName) {
+    return "rate limit layer '" + layerName + "': ";
   }
 }

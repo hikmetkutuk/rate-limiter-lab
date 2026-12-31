@@ -27,8 +27,10 @@ management:
       # Redis being down degrades rate limiting (fail-open/closed), not the instance itself.
       enabled: false
   server:
-    # Separate port, never routed through Nginx; compose publishes it on 127.0.0.1 only.
+    # Separate port without authentication: loopback only, never routed through Nginx. In a
+    # container set MANAGEMENT_SERVER_ADDRESS=0.0.0.0 and publish the port on 127.0.0.1 only.
     port: 9090
+    address: 127.0.0.1
   endpoints:
     web:
       exposure:

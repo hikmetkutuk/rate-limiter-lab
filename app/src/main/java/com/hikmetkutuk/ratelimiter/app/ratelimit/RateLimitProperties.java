@@ -69,9 +69,10 @@ public record RateLimitProperties(
   public record ApiKey(@NotBlank String client, @NotBlank String plan) {}
 
   /**
-   * @param name label used in errors and metrics
+   * @param name label used in errors, metrics and Redis keys; unique, and not {@code playground}
    * @param key what requests are counted by
-   * @param method HTTP method to match; {@code null} matches every method
+   * @param method HTTP method to match, {@code GET} includes {@code HEAD}; {@code null} matches
+   *     every method
    * @param paths path patterns to match, such as {@code /api/**}
    * @param algorithm limiter algorithm
    * @param quota quota for {@code ip} and {@code identity} layers
@@ -115,7 +116,7 @@ public record RateLimitProperties(
       if (perMinute != null) {
         return perMinute / SECONDS_PER_MINUTE;
       }
-      return limit * 1000.0 / requireWindow().toMillis();
+      return (double) limit * 1000 / (double) requireWindow().toMillis();
     }
   }
 }
